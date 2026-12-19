@@ -1,4 +1,7 @@
 using UnityEngine;
+using System.Collections.Generic;
+using System.Linq;
+
 
 namespace Warehouse
 {
@@ -19,8 +22,15 @@ namespace Warehouse
 
         IAgent agent;
         bool agentPlays;
-        float timer;
-        const float StepInterval = 0.25f; // segundos entre pasos del agente
+        static readonly float[] Speeds = { 4f, 20f, 200f, 5000f }; // pasos por segundo
+        int speed;    // índice dentro de Speeds
+        float budget; // pasos pendientes de dar
+
+        readonly List<(float reward, int steps, bool success)> history = new();
+
+
+
+        bool paused;
 
 
         void Awake()
@@ -53,6 +63,7 @@ namespace Warehouse
             NewEpisode();
             // TODO agente: al cambiar de nivel cambia el número de estados. ¿Qué hay que recrear?
             agent = new QLearningAgent(env.StateCount, WarehouseEnv.ActionCount);
+            history.Clear();
         }
 
         SpriteRenderer Box(string name, Vector3 position, float size, int order)
@@ -85,10 +96,10 @@ namespace Warehouse
             // TODO agente: cuando juegue el agente, aquí avanza sus pasos (velocidad y pausa).
             if (agentPlays)
             {
-                timer += Time.deltaTime; // segundos desde el fotograma anterior
-                if (timer >= StepInterval)
+                budget += Speeds[speed] * Time.deltaTime; // pasos que se pueden dar en este fotograma
+                for (int i = 0; budget >= 1 && i < 5000; i++)
                 {
-                    timer -= StepInterval;
+                    budget -= 1;
                     AgentStep();
                 }
             }
@@ -98,7 +109,7 @@ namespace Warehouse
 
         void ManualStep(Move move)
         {
-            if (agentPlays) return; // no se puede dar un paso manual mientras juega el agente
+            if (agentPlays || paused) return; // no se puede dar un paso manual mientras juega el agente o está pausado
             if (env.Done) NewEpisode();
             var result = env.Step((int)move);
             episodeReward += result.Reward;
@@ -109,12 +120,18 @@ namespace Warehouse
 
         void AgentStep()
         {
+            if (paused) return;
             if (env.Done) NewEpisode(); // no se puede dar un paso en un episodio terminado
+            
             
             int state = env.State; // 1. Guarda en una variable el estado actual.
             int action = agent.Act(state, explore: true); // 2. Pide al agente una acción para ese estado (explorando).
             var result = env.Step(action); // 3. Aplica la acción al entorno y guarda el resultado.
             episodeReward += result.Reward; // 4. Suma la recompensa del resultado a episodeReward.
+            if (result.Done)
+            {
+                history.Add((episodeReward, env.Steps, env.Delivered));
+            }
         }
 
 
@@ -147,6 +164,11 @@ namespace Warehouse
             NewEpisode();
         }
 
+        void Pause()
+        {
+            paused = !paused;
+        }
+
         void OnGUI()
         {
             HandleKey(Event.current);
@@ -165,6 +187,9 @@ namespace Warehouse
 
             // TODO menú del agente: quién juega, pausa, velocidad, entrenar/evaluar, olvidar, exportar.
             if (GUILayout.Button(agentPlays ? "Juega: AGENTE (M)" : "Juega: TÚ (M)")) ToggleAgent();
+            if (GUILayout.Button(paused ? "Reanudar (P)" : "Pausar (P)")) Pause();
+            if (GUILayout.Button($"Velocidad: {Speeds[speed]:0.0} pasos/segundo"))
+                speed = (speed + 1) % Speeds.Length;
 
 
             GUILayout.Space(10);
@@ -172,6 +197,15 @@ namespace Warehouse
             GUILayout.Label($"Recompensa del episodio: {episodeReward:0.0}");
             GUILayout.Label($"Camino más corto: {optimal} pasos");
             // TODO estadísticas: episodios, % de éxito y recompensa media del agente.
+            var last = history.Skip(Mathf.Max(0, history.Count - 100)).ToList();
+            var entregados = last.Count(e => e.success);
+            var mediaRecompensa = last.Count > 0 ? last.Average(e => e.reward) : 0f;
+            var mediaPasos = last.Count > 0 ? last.Average(e => e.steps) : 0f;
+            GUILayout.Label($"Últimos {last.Count} episodios: " +
+                $"entregados {entregados} ({100f * entregados / last.Count:0.0}%), " +
+                $"recompensa media {mediaRecompensa:0.00}, " +
+                $"pasos medios {mediaPasos:0.0}");
+
 
             GUILayout.Space(10);
             GUILayout.Label("Flechas o WASD. R reinicia. 1-5 cambia de nivel.");
@@ -185,6 +219,7 @@ namespace Warehouse
             if (e.keyCode >= KeyCode.Alpha1 && e.keyCode < KeyCode.Alpha1 + Levels.All.Length)
                 Load(e.keyCode - KeyCode.Alpha1);
 
+
             switch (e.keyCode)
             {
                 case KeyCode.UpArrow: case KeyCode.W: ManualStep(Move.Up); break;
@@ -194,6 +229,12 @@ namespace Warehouse
                 case KeyCode.R: NewEpisode(); break;
                 // TODO agente: atajos de teclado de tu menú.
                 case KeyCode.M: ToggleAgent(); break;
+                case KeyCode.P: Pause(); break;
+                case KeyCode.Plus: speed = Mathf.Min(speed + 1, Speeds.Length - 1); break;
+                case KeyCode.Equals: speed = Mathf.Min(speed + 1, Speeds.Length - 1); break;
+                case KeyCode.Minus: speed = Mathf.Max(speed - 1, 0); break;
+                case KeyCode.KeypadPlus: speed = Mathf.Min(speed + 1, Speeds.Length - 1); break;
+                case KeyCode.KeypadMinus: speed = Mathf.Max(speed - 1, 0); break;
                 default: return;
             }
             e.Use();

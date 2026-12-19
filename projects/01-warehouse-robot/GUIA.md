@@ -215,7 +215,9 @@ En `Update`, la idea es:
 Un `for` puede tener dos condiciones: `for (int i = 0; budget >= 1 && i < 5000; i++)`.
 </details>
 
-Después, haz que las teclas `KeyCode.Plus` / `KeypadPlus` y `Minus` / `KeypadMinus` cambien `speed`, sin salirse del array (`Mathf.Min` y `Mathf.Max`). Muestra la velocidad actual en el menú.
+Después, haz que las teclas `KeyCode.Plus` / `Equals` / `KeypadPlus` y `Minus` / `KeypadMinus` cambien `speed`, sin salirse del array (`Mathf.Min` y `Mathf.Max`). Muestra la velocidad actual en el menú.
+
+> **¿Por qué `Equals`?** Windows identifica la tecla `+` del teclado principal con el mismo código que la tecla `=+` del teclado estadounidense, y Unity la llama `KeyCode.Equals`. Sin ese caso, en un teclado español solo funcionaría el `+` del teclado numérico.
 
 **Comprueba:** a máxima velocidad el robot parece teletransportarse.
 
@@ -389,6 +391,118 @@ Exporta a CSV (episodio, recompensa, pasos, éxito) en la carpeta `results/` del
 <details><summary>Pista</summary>
 
 `Application.dataPath`, `File.WriteAllText` y `CultureInfo.InvariantCulture`, para que los decimales no salgan con coma.
+</details>
+
+## Fase opcional: muchos almacenes a la vez
+
+Hazla después del paso 7. Vas a entrenar **un solo agente** con 20 almacenes (o más) jugando a la vez, como en los vídeos de entrenamiento.
+
+```
+            ┌── almacén 1 ──┐
+ agente ────┼── almacén 2 ──┼──> todos escriben en la MISMA tabla Q
+ (una Q)    └── almacén N ──┘
+```
+
+**Por qué**
+
+- En cada turno recoges N experiencias en vez de una, desde sitios distintos del mapa. Es lo que se llama *entornos vectorizados*.
+- **Ojo con lo que se gana:** todo corre en un solo hilo, así que a velocidad máxima no harás muchos más pasos por segundo. Ganas experiencia por turno y puedes verlo. La aceleración real aparece cuando simular cuesta mucho, o repartiendo el trabajo entre núcleos (F5).
+
+### F1: separar "un almacén" del resto
+
+Ahora `WarehouseGame` mezcla un almacén con el menú y el teclado. Crea `Game/WarehouseView.cs`, una clase normal (sin `MonoBehaviour`) que represente **un** almacén:
+
+```csharp
+public sealed class WarehouseView
+{
+    public readonly WarehouseEnv Env;
+    readonly Transform root; // padre de sus casillas, su robot y su paquete
+
+    public WarehouseView(/* padre, filas, semilla, posición, sprite */) { }
+    public void Paint() { }
+}
+```
+
+Mueve ahí lo que hacen `Load`, `Box`, `Position` y `Paint` para un almacén. Deja `WarehouseGame` con **una** vista y no sigas hasta que todo funcione como antes.
+
+**Por qué:** primero se reorganiza sin cambiar el comportamiento, y luego se amplía. Si haces las dos cosas a la vez, no sabrás cuál rompió algo.
+
+<details><summary>Pista</summary>
+
+`Box` usa `transform.position`, que es la posición en el mundo. Para que las casillas se muevan con su padre necesitas `localPosition`.
+</details>
+
+### F2: N almacenes
+
+- Cambia la vista única por un array o una lista. El número de robots se elige en el menú: **1, 4, 20 o 100** (empieza probando con 4). Cambiarlo reinicia el entrenamiento, para que las comparaciones sean justas.
+- Da a cada entorno una **semilla distinta**.
+- Coloca las vistas en rejilla: `columnas = Mathf.CeilToInt(Mathf.Sqrt(n))`, y desplaza cada una según su columna y su fila, dejando un hueco.
+- Ajusta `orthographicSize` para que quepan todas.
+
+**Por qué:** con la misma semilla, los almacenes mojados resbalarían igual y estarías repitiendo la misma experiencia.
+
+<details><summary>Pista</summary>
+
+Columna = `i % columnas`; fila = `i / columnas`.
+</details>
+
+**Comprueba:** ves N almacenes y ninguno se solapa. Jugando a mano solo se mueve el primero.
+
+### F3: un turno para todos
+
+Haz que `AgentStep` reciba una vista, y que cada turno recorra todas. El agente es **el mismo** para todas.
+
+**Por qué:** `QLearningAgent` no necesita cambios, porque solo ve estados y acciones; no sabe de qué almacén vienen.
+
+**Piensa antes de ejecutar:** `EndEpisode` se llama ahora N veces más a menudo. ¿Qué le pasa a ε? ¿Cómo lo compensarías?
+
+<details><summary>Pista</summary>
+
+ε baja por episodio. Puedes usar un factor de reducción más cercano a 1, o calcular ε según el total de pasos.
+</details>
+
+**Rendimiento:** pinta el mapa de calor y las flechas solo en el primer almacén, o en ninguno cuando N sea grande.
+
+### F4: medir si sirve
+
+Añade al menú el total de pasos y el tiempo de entrenamiento (`System.Diagnostics.Stopwatch`). Compara N = 1, 20 y 100 en el nivel 4, hasta llegar al 95% de éxito:
+
+| N | Turnos | Pasos totales | Segundos |
+|---|---|---|---|
+| 1 | | | |
+| 20 | | | |
+| 100 | | | |
+
+Escribe tu conclusión: ¿qué mejora y qué no? Prueba también a no dibujar mientras entrena.
+
+### F6: comparativas y sobreentrenamiento
+
+Exporta un CSV por prueba, con el número de robots en el nombre, y dibuja todas las curvas en una gráfica de Python: **% de éxito frente a pasos totales** (no frente a turnos).
+
+**Por qué:** con los pasos totales se compara la misma cantidad de experiencia. Con turnos, 100 robots parecen mucho mejores solo porque han practicado 100 veces más.
+
+1. **¿Cuándo deja de mejorar?** Marca en cada curva dónde se aplana. Todo lo que entrenas después, ¿sirve de algo?
+2. **¿Más robots es sobreentrenar?** Compara la tabla final con 1 y con 100 robots usando la misma cantidad de pasos.
+3. **Memorizar frente a generalizar:** entrena en el nivel 3. Copia ese nivel en `Levels.cs`, mueve solo el paquete o dos trampas, y **evalúa en la copia sin olvidar lo aprendido**. ¿Qué pasa?
+
+Aquí el "sobreentrenamiento" no se parece del todo al de clasificar imágenes: con un mapa fijo, entrenar de más no suele empeorar el resultado, solo desperdicia tiempo. El problema está en la prueba 3: la tabla **memoriza ese mapa** y no sabe nada de otro. En el proyecto 3 verás el sobreajuste clásico, con datos de entrenamiento y de validación.
+
+<details><summary>Pista para la prueba 3</summary>
+
+Cargar un nivel olvida lo aprendido. Necesitas una opción para conservar el agente al cambiar entre dos niveles del **mismo tamaño**.
+</details>
+
+### F5: reto avanzado, varios núcleos
+
+Prueba a ejecutar los entornos con `Parallel.For`. Antes, responde:
+
+1. ¿Puedes tocar un `Transform` desde otro hilo?
+2. ¿Qué pasa si dos hilos escriben la misma celda de la tabla?
+3. ¿Se puede compartir un `System.Random` entre hilos?
+
+<details><summary>Pista</summary>
+
+La API de Unity solo se usa desde el hilo principal: calcula en paralelo y pinta después. `System.Random` no es seguro entre hilos.
 </details>
 
 ## Retos extra
