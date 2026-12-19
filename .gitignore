@@ -12,6 +12,7 @@
 *.slnx
 .vs/
 .idea/
+.vscode/
 
 # Python / entrenamiento
 .venv/

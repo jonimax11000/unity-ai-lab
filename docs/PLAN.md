@@ -2,11 +2,13 @@
 
 ## Cómo son las clases
 
-Cada proyecto se entrega con el juego **completo y jugable sin IA**. La IA la pones tú siguiendo `projects/NN-nombre/GUIA.md`, que siempre tiene:
+En cada proyecto se entrega el **juego base**, jugable a mano, con sus niveles. Todo lo del agente lo construyes tú a partir de los `TODO`: la IA, conectarla al juego, su menú y la visualización.
+
+Cada `projects/NN-nombre/GUIA.md` tiene:
 
 1. **Objetivo:** qué vas a aprender y cómo sabrás que funciona (métrica concreta).
 2. **Teoría mínima:** los conceptos necesarios, con enlaces.
-3. **Mapa del código:** qué hace el juego y dónde se conecta la IA.
+3. **Mapa del código:** qué piezas tiene el juego y dónde se conecta la IA.
 4. **Pasos:** de uno en uno, cada uno comprobable antes de seguir.
 5. **Pistas graduadas:** plegadas, de menos a más explícitas. **Sin solución**, salvo que la pidas.
 6. **Retos extra** y **diario de aprendizaje** (tus resultados y gráficas, que sirven para el portfolio).

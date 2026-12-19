@@ -4,11 +4,11 @@
 
 A learning portfolio of AI projects in Unity, from basic to advanced: reinforcement learning, evolutionary algorithms, supervised learning and computer vision.
 
-The games and levels are built with AI assistance (Claude). The AI inside each project is implemented by me, following a guided exercise.
+I implement each project following a guided exercise designed with AI assistance (Claude). The base game is provided; the AI, its integration, menu and visualization are my work.
 
 | # | Project | Topic | Status |
 |---|---------|-------|--------|
-| 1 | Warehouse robot | Q-learning from scratch (C#) | Planned |
+| 1 | [Warehouse robot](projects/01-warehouse-robot) | Q-learning from scratch (C#) | Game ready, agent in progress |
 | 2 | Evolving race cars | Neural network + genetic algorithm (C#) | Planned |
 | 3 | Recycling plant | Supervised learning and CNNs (PyTorch) | Planned |
 | 4 | Rescue drone | DQN (PyTorch) | Planned |
