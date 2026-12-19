@@ -9,7 +9,7 @@ Cada `projects/NN-nombre/GUIA.md` tiene:
 1. **Objetivo:** qué vas a aprender y cómo sabrás que funciona (métrica concreta).
 2. **Teoría mínima:** los conceptos necesarios, con enlaces.
 3. **Mapa del código:** qué piezas tiene el juego y dónde se conecta la IA.
-4. **Pasos:** de uno en uno, cada uno comprobable antes de seguir.
+4. **Pasos:** de uno en uno y muy guiados al principio, cada uno con su **porqué** (de IA, de C# y de Unity) y comprobable antes de seguir. Lo nuevo de Unity se recoge en [UNITY-DESDE-2020.md](UNITY-DESDE-2020.md).
 5. **Pistas graduadas:** plegadas, de menos a más explícitas. **Sin solución**, salvo que la pidas.
 6. **Retos extra** y **diario de aprendizaje** (tus resultados y gráficas, que sirven para el portfolio).
 

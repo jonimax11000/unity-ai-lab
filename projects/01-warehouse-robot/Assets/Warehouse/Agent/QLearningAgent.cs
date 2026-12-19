@@ -23,7 +23,7 @@ namespace Warehouse
         public int Act(int state, bool explore)
         {
             // TODO paso 1: una acción al azar (rng). En el paso 4, epsilon-greedy.
-            return 0;
+            return rng.Next(actionCount);
         }
 
         public void Learn(int state, int action, StepResult result)

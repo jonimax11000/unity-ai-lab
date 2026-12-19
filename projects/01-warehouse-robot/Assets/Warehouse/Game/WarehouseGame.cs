@@ -17,6 +17,12 @@ namespace Warehouse
         Sprite square;
         Camera cam;
 
+        IAgent agent;
+        bool agentPlays;
+        float timer;
+        const float StepInterval = 0.25f; // segundos entre pasos del agente
+
+
         void Awake()
         {
             cam = Camera.main;
@@ -46,6 +52,7 @@ namespace Warehouse
 
             NewEpisode();
             // TODO agente: al cambiar de nivel cambia el número de estados. ¿Qué hay que recrear?
+            agent = new QLearningAgent(env.StateCount, WarehouseEnv.ActionCount);
         }
 
         SpriteRenderer Box(string name, Vector3 position, float size, int order)
@@ -76,11 +83,22 @@ namespace Warehouse
             cam.orthographicSize = Mathf.Max(env.Height / 2f, env.Width / 2f / cam.aspect) + 0.5f;
 
             // TODO agente: cuando juegue el agente, aquí avanza sus pasos (velocidad y pausa).
+            if (agentPlays)
+            {
+                timer += Time.deltaTime; // segundos desde el fotograma anterior
+                if (timer >= StepInterval)
+                {
+                    timer -= StepInterval;
+                    AgentStep();
+                }
+            }
+
             Paint();
         }
 
         void ManualStep(Move move)
         {
+            if (agentPlays) return; // no se puede dar un paso manual mientras juega el agente
             if (env.Done) NewEpisode();
             var result = env.Step((int)move);
             episodeReward += result.Reward;
@@ -88,6 +106,17 @@ namespace Warehouse
             else message = env.Delivered ? $"¡Entregado en {env.Steps} pasos! (el más corto: {optimal})"
                 : result.Terminated ? "Has caído en una trampa." : "Se acabaron los pasos.";
         }
+
+        void AgentStep()
+        {
+            if (env.Done) NewEpisode(); // no se puede dar un paso en un episodio terminado
+            
+            int state = env.State; // 1. Guarda en una variable el estado actual.
+            int action = agent.Act(state, explore: true); // 2. Pide al agente una acción para ese estado (explorando).
+            var result = env.Step(action); // 3. Aplica la acción al entorno y guarda el resultado.
+            episodeReward += result.Reward; // 4. Suma la recompensa del resultado a episodeReward.
+        }
+
 
         void Paint()
         {
@@ -112,6 +141,12 @@ namespace Warehouse
             package.gameObject.SetActive(!env.Delivered);
         }
 
+        void ToggleAgent()
+        {
+            agentPlays = !agentPlays;
+            NewEpisode();
+        }
+
         void OnGUI()
         {
             HandleKey(Event.current);
@@ -129,6 +164,8 @@ namespace Warehouse
             GUILayout.EndHorizontal();
 
             // TODO menú del agente: quién juega, pausa, velocidad, entrenar/evaluar, olvidar, exportar.
+            if (GUILayout.Button(agentPlays ? "Juega: AGENTE (M)" : "Juega: TÚ (M)")) ToggleAgent();
+
 
             GUILayout.Space(10);
             GUILayout.Label($"Pasos: {env.Steps}/{env.MaxSteps}");
@@ -156,6 +193,7 @@ namespace Warehouse
                 case KeyCode.LeftArrow: case KeyCode.A: ManualStep(Move.Left); break;
                 case KeyCode.R: NewEpisode(); break;
                 // TODO agente: atajos de teclado de tu menú.
+                case KeyCode.M: ToggleAgent(); break;
                 default: return;
             }
             e.Use();

@@ -45,41 +45,247 @@ Lecturas, por orden:
 
 ## Pasos
 
+### Cómo funciona el juego (léelo antes, 2 minutos)
+
+Abre `Game/WarehouseGame.cs`. Unity llama solo a estos métodos:
+
+| Método | Cuándo | Para qué lo usa este juego |
+|---|---|---|
+| `Awake()` | Una vez, al arrancar | Preparar la cámara y cargar el nivel 1 |
+| `Update()` | Cada fotograma | Ajustar la cámara y pintar |
+| `OnGUI()` | Varias veces por fotograma | Menú y teclado |
+
+Las reglas están en `env`: `env.State` es un número que describe la situación, `env.Step(acción)` mueve el robot y devuelve un `StepResult`, y `env.Reset()` empieza de nuevo. Fíjate en `ManualStep`: **el agente hace lo mismo que tú**, solo que la acción no viene del teclado.
+
+**Por qué**
+
+- **Reglas separadas del dibujo:** `WarehouseEnv` no sabe nada de Unity. Así se puede probar sin abrir una escena y entrenar miles de pasos sin dibujar cada uno.
+- **Objetos creados por código:** los niveles son texto, así que `Load` fabrica las casillas en vez de colocarlas a mano en la escena.
+- **Teclado con `Event.current`:** en tu proyecto `Input.GetKeyDown` ya no funciona. Los cambios desde 2020 están en [UNITY-DESDE-2020.md](../../docs/UNITY-DESDE-2020.md).
+
+Después de cada cambio, guarda, vuelve a Unity, espera a que compile y mira que la **Console** no tenga errores rojos.
+
 ### Paso 1: un agente que se mueve al azar
 
-Haz que `Act` devuelva una acción al azar. En `WarehouseGame`, crea el agente y añade un botón (y la tecla **M**) para elegir quién juega. Cuando juegue el agente, que dé un paso cada cierto tiempo y empiece un episodio nuevo al terminar.
+#### 1.1 Que el agente elija al azar
 
-**Comprueba:** el robot se mueve solo y puedes volver a jugar tú. Cambiar de nivel no da errores.
+En `Agent/QLearningAgent.cs`, método `Act`, sustituye `return 0;` para devolver un número al azar entre 0 y `actionCount - 1`. Ya tienes un generador creado: `rng`.
 
-<details><summary>Pista 1</summary>
+<details><summary>Pista</summary>
 
-Un turno es: leer `env.State`, pedir `Act`, llamar a `env.Step`. `ManualStep` hace algo parecido.
+`System.Random` tiene un método `Next(máximo)` que devuelve un entero de 0 a máximo - 1.
 </details>
 
-<details><summary>Pista 2</summary>
+**Por qué**
 
-En `Update`, acumula `Time.deltaTime` y da un paso cuando pase el intervalo.
+- Un agente al azar es tu **línea base**: sin ella no puedes saber si el entrenado ha aprendido algo.
+- `System.Random` con semilla repite la misma secuencia, así que puedes reproducir un fallo. `UnityEngine.Random` es global y cualquier otro script altera su secuencia.
+
+#### 1.2 Crear el agente en el juego
+
+En `WarehouseGame`, junto a los otros campos (`WarehouseEnv env;`...), añade:
+
+```csharp
+IAgent agent;
+bool agentPlays;
+float timer;
+const float StepInterval = 0.25f; // segundos entre pasos del agente
+```
+
+En `Load`, donde está el `TODO agente`, crea un `QLearningAgent` y guárdalo en `agent`. Mira su constructor: pide el número de estados y de acciones.
+
+<details><summary>Pista</summary>
+
+El entorno sabe cuántos estados tiene (`env.StateCount`). El número de acciones es una constante de `WarehouseEnv`.
 </details>
 
-### Paso 2: velocidad, pausa y estadísticas
+**Por qué**
 
-Añade pausa, varias velocidades (hasta miles de pasos por segundo) y muestra episodios, % de éxito de los últimos 100 y recompensa media.
+- El campo es de tipo `IAgent`, la interfaz: el juego no depende de *cómo* aprende el agente y luego puedes cambiarlo por SARSA sin tocar el juego.
+- Se crea en `Load` porque cada nivel tiene un número distinto de estados.
 
-**Comprueba:** anota el % de éxito del azar en cada nivel. Es tu línea base.
+#### 1.3 Un turno del agente
 
-<details><summary>Pista 1</summary>
+Añade este método debajo de `ManualStep` y rellena los cuatro comentarios, una línea cada uno:
 
-Para ir a miles de pasos por segundo hacen falta varios pasos por fotograma.
+```csharp
+void AgentStep()
+{
+    if (env.Done) NewEpisode(); // no se puede dar un paso en un episodio terminado
+
+    // 1. Guarda en una variable el estado actual.
+    // 2. Pide al agente una acción para ese estado (explorando).
+    // 3. Aplica la acción al entorno y guarda el resultado.
+    // 4. Suma la recompensa del resultado a episodeReward.
+}
+```
+
+**Por qué**
+
+- Es el bucle de todo aprendizaje por refuerzo: **observar, decidir, actuar, recibir recompensa**.
+- El agente solo recibe un número de estado. No ve el mapa ni conoce las reglas: las descubre probando.
+- El estado se guarda **antes** de `Step` porque en el paso 5 necesitarás saber desde dónde actuaste.
+
+#### 1.4 Llamarlo cada cierto tiempo
+
+`Update` se ejecuta unas 60 veces por segundo o más: demasiado para verlo. Se acumula el tiempo y se actúa cuando pasa el intervalo. En el `TODO agente` de `Update`:
+
+```csharp
+if (agentPlays)
+{
+    timer += Time.deltaTime; // segundos desde el fotograma anterior
+    if (timer >= StepInterval)
+    {
+        timer -= StepInterval;
+        AgentStep();
+    }
+}
+```
+
+**Por qué**
+
+- Contar `deltaTime` hace que la velocidad sea la misma en un PC rápido y en uno lento.
+- Se resta el intervalo en vez de poner `timer = 0` para no perder el tiempo sobrante.
+- Unity 6 ofrece además `Awaitable` para esperar sin `Update`, pero aquí `Update` facilita la pausa y la velocidad.
+
+#### 1.5 El botón y la tecla M
+
+1. Escribe un método `ToggleAgent()` que invierta `agentPlays` (operador `!`) y empiece un episodio nuevo.
+2. En `OnGUI`, en el `TODO menú del agente`, añade el botón. `GUILayout.Button` lo dibuja y devuelve `true` el momento en que lo pulsas:
+
+```csharp
+if (GUILayout.Button(agentPlays ? "Juega: AGENTE (M)" : "Juega: TÚ (M)")) ToggleAgent();
+```
+
+3. En `HandleKey`, en el `TODO agente`, añade un `case` para `KeyCode.M`. Copia la forma del de `KeyCode.R`.
+4. Haz que las flechas y WASD **no** muevan el robot cuando juega el agente.
+
+<details><summary>Pista para el punto 4</summary>
+
+Un `if` delante de cada `ManualStep`, o uno solo al principio de `ManualStep` que haga `return`.
 </details>
 
-<details><summary>Pista 2</summary>
+**Por qué**
 
-Pon un tope de pasos por fotograma, o la ventana se congelará.
+- `OnGUI` es interfaz *inmediata*: no existe ningún objeto botón; se dibuja de nuevo cada vez y la llamada te dice si lo han pulsado.
+- Si tú y el agente movéis a la vez, los episodios se mezclan y las estadísticas dejan de significar nada.
+
+**Comprueba el paso 1:**
+
+- [ ] Con **M** el robot se mueve solo, unas 4 veces por segundo.
+- [ ] Con **M** otra vez vuelves a jugar tú.
+- [ ] Cambias de nivel con el agente jugando y no hay errores.
+
+| Si pasa esto | Revisa |
+|---|---|
+| El robot siempre va hacia arriba | 1.1 |
+| `NullReferenceException` | 1.2: el agente no se ha creado |
+| No se mueve | ¿`agentPlays` cambia? ¿Está el código de 1.4? |
+
+### Paso 2: pausa, velocidad y estadísticas
+
+#### 2.1 Pausa
+
+Igual que en 1.5: un campo `bool paused`, un botón, la tecla `KeyCode.Space` y una condición más en el `if` de `Update`.
+
+**Comprueba:** la pausa congela al agente y al quitarla continúa.
+
+**Por qué**
+
+- Un campo propio detiene solo al agente. `Time.timeScale = 0` detendría todo lo que dependa del tiempo en el juego.
+
+#### 2.2 Velocidad
+
+Con un paso por intervalo nunca pasarás de un paso por fotograma, y para entrenar hacen falta miles por segundo. Cambia `timer` y `StepInterval` por:
+
+```csharp
+static readonly float[] Speeds = { 4f, 20f, 200f, 5000f }; // pasos por segundo
+int speed;    // índice dentro de Speeds
+float budget; // pasos pendientes de dar
+```
+
+En `Update`, la idea es:
+
+1. Sumar a `budget` los pasos que tocan en este fotograma: velocidad × `Time.deltaTime`.
+2. Mientras `budget` sea al menos 1, restar 1 y llamar a `AgentStep()`.
+3. Poner un tope (por ejemplo, 5000 pasos por fotograma) para que la ventana no se congele.
+
+<details><summary>Pista</summary>
+
+Un `for` puede tener dos condiciones: `for (int i = 0; budget >= 1 && i < 5000; i++)`.
 </details>
+
+Después, haz que las teclas `KeyCode.Plus` / `KeypadPlus` y `Minus` / `KeypadMinus` cambien `speed`, sin salirse del array (`Mathf.Min` y `Mathf.Max`). Muestra la velocidad actual en el menú.
+
+**Comprueba:** a máxima velocidad el robot parece teletransportarse.
+
+**Por qué**
+
+- Separar **pasos de simulación** de **fotogramas** es una idea central al entrenar: se calcula mucho y se dibuja poco.
+- El tope evita un círculo vicioso: un fotograma lento hace crecer `deltaTime`, que pide más pasos, que lo hacen aún más lento. Por lo mismo conviene limitarlo con `Mathf.Min(Time.deltaTime, 0.05f)`.
+
+#### 2.3 Guardar cada episodio
+
+Arriba del archivo:
+
+```csharp
+using System.Collections.Generic;
+using System.Linq;
+```
+
+Un campo para el historial:
+
+```csharp
+readonly List<(float reward, int steps, bool success)> history = new();
+```
+
+- Al final de `AgentStep`, si el resultado ha terminado el episodio (`Done`), añade a `history` la recompensa, los pasos y si se entregó.
+- En `Load`, vacía el historial: son estadísticas de otro nivel.
+
+<details><summary>Pista</summary>
+
+`history.Add((a, b, c));` con doble paréntesis. Los pasos y la entrega los sabe `env`.
+</details>
+
+**Por qué**
+
+- `readonly` impide cambiar la lista por otra, pero no añadir o vaciar elementos.
+- `new()` sin repetir el tipo es de C# 9, posterior a la versión que usaste.
+
+#### 2.4 Mostrarlas
+
+En el `TODO estadísticas` de `OnGUI`, muestra con `GUILayout.Label` los episodios jugados y, de los últimos 100, el % de éxito y la recompensa media.
+
+```csharp
+var last = history.Skip(Mathf.Max(0, history.Count - 100)).ToList();
+```
+
+A partir de `last`: `Count(h => h.success)` cuenta los éxitos y `Average(h => h.reward)` hace la media.
+
+<details><summary>Pista</summary>
+
+`Average` de una lista vacía da error: comprueba antes `last.Count > 0`. Para el porcentaje usa `100f`, o la división entre enteros dará 0.
+</details>
+
+**Por qué**
+
+- El aprendizaje por refuerzo es ruidoso: un episodio suelto no dice nada, la media de 100 sí muestra la tendencia.
+- LINQ crea objetos en memoria en cada llamada. En un panel no importa; en lógica que corre miles de veces por segundo, evítalo.
+
+**Comprueba el paso 2:** pon la velocidad máxima, espera a tener más de 100 episodios en cada nivel y anota aquí el % de éxito del azar. Es tu línea base.
+
+| Nivel | 1 | 2 | 3 | 4 | 5 |
+|---|---|---|---|---|---|
+| Éxito al azar | | | | | |
 
 ### Paso 3: la tabla Q
 
 Crea la tabla (una fila por estado, una columna por acción) y haz que `Q()` la devuelva.
+
+**Por qué**
+
+- Hay pocos estados (el nivel 4 tiene 240, unos 960 valores), así que cabe todo en una tabla. Cuando no quepa, hará falta una red neuronal (proyecto 4).
+- Se guarda el valor de cada **acción**, no solo de cada casilla, para poder elegir sin conocer las reglas.
 
 **Comprueba:** compila y el juego sigue igual.
 
@@ -91,6 +297,10 @@ El estado ya es un número entre 0 y `stateCount - 1`. ¿Qué estructura de C# p
 ### Paso 4: elegir acción (epsilon-greedy)
 
 Con probabilidad ε, una acción al azar (explorar). Si no, la de mayor Q (explotar). Si `explore` es `false`, nunca al azar por ε.
+
+**Por qué**
+
+- Si solo explotas, repites lo primero que funcionó y puede haber algo mejor. Si solo exploras, nunca usas lo aprendido.
 
 **Comprueba:** con la tabla a cero, el robot debe seguir moviéndose en todas direcciones, también con ε = 0.
 
@@ -107,6 +317,11 @@ Los empates se rompen al azar.
 ### Paso 5: aprender
 
 Implementa la actualización de Q-learning en `Learn` y llámala desde el juego tras cada paso. Empieza con α = 0,1 y γ = 0,99.
+
+**Por qué**
+
+- No espera al final del episodio: corrige su estimación usando la estimación del estado siguiente. Así la recompensa se propaga hacia atrás, casilla a casilla.
+- Usa el **máximo** del estado siguiente aunque luego explore: aprende la política buena mientras se comporta de otra forma.
 
 **Comprueba:** en el nivel 1, a velocidad alta, el % de éxito sube claramente.
 
@@ -129,6 +344,11 @@ Tienes que mover `Q[s,a]` un poco hacia un *objetivo*: lo que has recibido más 
 
 Tiñe cada casilla según su mejor valor Q y dibuja una flecha con la mejor acción. Añade una tecla para ocultarlo.
 
+**Por qué**
+
+- En IA los errores no suelen dar excepciones: el agente simplemente aprende mal. Ver los valores es tu depurador.
+- En `OnGUI` la Y crece hacia abajo y en el mundo crece hacia arriba, por eso hay que invertirla.
+
 **Comprueba:** el color y las flechas avanzan desde las recompensas hacia atrás.
 
 <details><summary>Pista</summary>
@@ -139,6 +359,11 @@ Tiñe cada casilla según su mejor valor Q y dibuja una flecha con la mejor acci
 ### Paso 7: explorar menos y evaluar
 
 En `EndEpisode`, reduce ε desde 1 hasta un mínimo pequeño (llámalo al acabar cada episodio). Añade el modo **Evaluar**: sin explorar ni aprender, y con las estadísticas a cero al cambiar de modo. Añade también un botón para olvidar lo aprendido.
+
+**Por qué**
+
+- Al principio no sabe nada y conviene probar; al final conviene usar lo que sabe.
+- Mientras entrena sigue fallando a propósito por ε. **Evaluar** mide lo aprendido sin ese ruido.
 
 **Comprueba:** la tabla de objetivos en los niveles 1 a 4.
 
@@ -154,6 +379,12 @@ Exporta a CSV (episodio, recompensa, pasos, éxito) en la carpeta `results/` del
 1. ε fijo en 0 y ε fijo en 1. ¿Qué pasa y por qué?
 2. γ = 0,5 frente a 0,99 en el nivel 4.
 3. α = 1 en los niveles 1 y 5. ¿Por qué solo en uno es un problema?
+
+**Por qué**
+
+- Si cambias dos cosas a la vez, no sabes cuál causó el efecto.
+- Windows en español escribe los decimales con coma, que en un CSV separa columnas.
+- `results/` va fuera de `Assets` para que Unity no intente importarlo. En un juego compilado se usaría `Application.persistentDataPath`.
 
 <details><summary>Pista</summary>
 
