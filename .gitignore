@@ -1,0 +1,19 @@
+# Unity (cada proyecto vive en projects/NN-nombre/)
+[Ll]ibrary/
+[Tt]emp/
+[Oo]bj/
+[Bb]uild/
+[Bb]uilds/
+[Ll]ogs/
+[Uu]ser[Ss]ettings/
+.utmp/
+*.csproj
+*.sln
+*.slnx
+.vs/
+.idea/
+
+# Python / entrenamiento
+.venv/
+__pycache__/
+results/
