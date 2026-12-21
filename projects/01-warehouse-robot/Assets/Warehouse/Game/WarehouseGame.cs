@@ -132,6 +132,7 @@ namespace Warehouse
             {
                 history.Add((episodeReward, env.Steps, env.Delivered));
             }
+            agent.Learn(state,action,result);
         }
 
 

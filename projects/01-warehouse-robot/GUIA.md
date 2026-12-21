@@ -381,6 +381,7 @@ Exporta a CSV (episodio, recompensa, pasos, éxito) en la carpeta `results/` del
 1. ε fijo en 0 y ε fijo en 1. ¿Qué pasa y por qué?
 2. γ = 0,5 frente a 0,99 en el nivel 4.
 3. α = 1 en los niveles 1 y 5. ¿Por qué solo en uno es un problema?
+4. En el nivel 5, ¿el agente pisa alguna vez el suelo mojado? Calcula a mano cuánto vale el atajo (pasos que ahorra frente a la probabilidad de caer en una trampa) y cambia `SlipChance` o `TrapReward` hasta que el agente cambie de opinión. ¿Dónde está el punto de equilibrio?
 
 **Por qué**
 
